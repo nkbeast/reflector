@@ -1,0 +1,4 @@
+# reqwest's HTTP/3 support is gated behind an opt-in cfg flag. Setting it here
+# means a plain `cargo build --release` enables HTTP/3 without extra env vars.
+[build]
+rustflags = ["--cfg", "reqwest_unstable"]

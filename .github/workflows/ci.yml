@@ -1,0 +1,158 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --locked --no-fail-fast
+      - name: Tests again, with everything the servers and the engine have to say
+        if: failure()
+        env:
+          REFLECTOR_TEST_TRACE: "1"
+          REFLECTOR_TRACE: "1"
+        run: cargo test --locked --no-fail-fast -- --nocapture
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Release build
+        run: cargo build --release --locked
+      - name: The binary starts
+        run: cargo run --release --locked -- --version
+
+  package:
+    name: Package for ${{ matrix.name }}
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      # Linux: linked against glibc 2.17, so the binary runs on any distribution
+      # from 2012 on. aws-lc (TLS) is built by its generic builder, which does
+      # not need cmake to be told about the cross compiler.
+      - name: Zig and cargo-zigbuild
+        if: runner.os == 'Linux'
+        uses: mlugg/setup-zig@v1
+        with:
+          version: 0.15.2
+      - name: cargo-zigbuild
+        if: runner.os == 'Linux'
+        uses: taiki-e/setup-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        env:
+          AWS_LC_SYS_CMAKE_BUILDER: "0"
+        run: cargo zigbuild --release --locked --target x86_64-unknown-linux-gnu.2.17 --target-dir dist
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked --target ${{ matrix.target }} --target-dir dist
+
+      - name: Archive
+        shell: bash
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          version="${VERSION#v}"
+          grep -q "^version = \"$version\"" Cargo.toml || { echo "tag $VERSION does not match Cargo.toml"; exit 1; }
+          if [ "$RUNNER_OS" = Windows ]; then
+            exe=dist/${{ matrix.target }}/reflector.exe
+            name="reflector-$version-windows-x86_64"
+          else
+            exe=dist/${{ matrix.target }}/reflector
+            name="reflector-$version-linux-x86_64"
+          fi
+          mkdir "$name"
+          cp "$exe" README.md LICENSE "$name/"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
+          mkdir out && mv "$name".* out/
+          "$exe" --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # A release made by hand, or by an earlier run with fewer platforms,
+          # gets this run's files added; the checksums cover everything.
+          mkdir -p all && mv dist/* all/
+          gh release download "$GITHUB_REF_NAME" -D existing --skip-existing || true
+          cp -n existing/* all/ 2>/dev/null || true
+          rm -f all/SHA256SUMS
+          (cd all && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" all/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" all/* \
+              --title "Reflector $version" \
+              --notes-file - <<'NOTES'
+          Prebuilt binaries for Linux (x86-64, any glibc 2.17+) and Windows (x86-64):
+          the assets listed below are the ones this release has, each built by CI.
+
+          ```
+          sha256sum -c SHA256SUMS --ignore-missing
+          ```
+
+          Or from source: `cargo install --locked --git https://github.com/nkbeast/reflector`.
+          NOTES
+          fi

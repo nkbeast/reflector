@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256" role="img" aria-label="Reflector">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#121a26"/>
+      <stop offset="1" stop-color="#070a0f"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <clipPath id="round">
+      <rect width="100" height="100" rx="22"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#round)">
+    <rect width="100" height="100" fill="url(#bg)"/>
+    <g filter="url(#glow)" opacity="0.75" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="8.5">
+      <path d="M25.5 32.5 39.5 50 25.5 67.5" stroke="#22d3ee"/>
+      <path d="M74.5 32.5 60.5 50 74.5 67.5" stroke="#fbbf24"/>
+    </g>
+    <rect x="47.5" y="20" width="5" height="60" rx="2.5" fill="#475569"/>
+    <rect x="49.4" y="24" width="1.2" height="52" rx="0.6" fill="#cbd5e1"/>
+    <g stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="8.5">
+      <path d="M25.5 32.5 39.5 50 25.5 67.5" stroke="#22d3ee"/>
+      <path d="M74.5 32.5 60.5 50 74.5 67.5" stroke="#fbbf24"/>
+    </g>
+    <g stroke-linecap="round" stroke-width="4.5" opacity="0.6" fill="none">
+      <path d="M12 50H19" stroke="#22d3ee"/>
+      <path d="M81 50H88" stroke="#fbbf24"/>
+    </g>
+  </g>
+  <rect x="0.6" y="0.6" width="98.8" height="98.8" rx="21.4" fill="none" stroke="#38485e" stroke-width="1.2"/>
+</svg>
